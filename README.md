@@ -51,9 +51,10 @@ checkpoints.
 
 1. **Data** — national load (MW) and the day-ahead clearing price (PLN/MWh) at 15-minute resolution,
    pulled from the [PSE Data API](https://api.raporty.pse.pl/api/openapi) and cached locally.
-2. **Fine-tune** — Chronos-3 is trained on every weight with its own quantile loss over
-   `7 days in → 24 hours out` windows. Training stops before the backtest window, so nothing it is
-   scored on was ever seen.
+2. **Fine-tune** — one Chronos-3 per series is trained on every weight with its own quantile loss
+   over `7 days in → 24 hours out` windows. Training stops before the backtest window, so nothing it
+   is scored on was ever seen; if fine-tuning cannot beat the pretrained validation loss, the
+   zero-shot weights are kept.
 3. **Backtest** — one forecast per day for the last 14 days, compared against actuals and against
    PSE's operational load forecast.
 4. **Report** — forecast chart with a 10–90 % band, error and interval coverage by lead time, daily
