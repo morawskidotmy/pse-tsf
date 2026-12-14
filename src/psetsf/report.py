@@ -185,7 +185,7 @@ def chart_daily_accuracy(daily: pd.DataFrame, key: str, path: Path) -> None:
     block = daily[daily["series_id"] == key]
     if block.empty:
         return
-    fig, ax = plt.subplots(figsize=(9, 3.6))
+    fig, ax = plt.subplots(figsize=(9, 3.8))
     width = 0.8 / max(block["model"].nunique(), 1)
     models = list(block["model"].unique())
     for i, model in enumerate(models):
@@ -198,11 +198,13 @@ def chart_daily_accuracy(daily: pd.DataFrame, key: str, path: Path) -> None:
             color=COLORS.get(model, INK),
             label=DISPLAY.get(model, model),
         )
-        ax.set_xticks(np.arange(len(group)))
-        ax.set_xticklabels([f"{ts:%d %b}" for ts in group["origin"]], rotation=0, fontsize=8)
+    origins = sorted(block["origin"].unique())
+    ax.set_xticks(np.arange(len(origins)))
+    ax.set_xticklabels([f"{ts:%d %b}" for ts in origins], fontsize=8)
+    ax.set_ylim(0, block["abs_error"].max() * 1.12)
     ax.set_title(f"{_label(key)} — 24 h MAE per forecast origin")
     ax.set_ylabel(f"MAE [{_unit(key)}]")
-    ax.legend(ncols=4)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=4)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -487,9 +489,10 @@ def _markdown(scores: pd.DataFrame, meta: dict, keys: list[str], has_training: b
             "|---|---|---|---|---|---|---|",
         ]
         for _, row in block.sort_values("mae").iterrows():
+            coverage = "–" if pd.isna(row["coverage80"]) else f"{row['coverage80'] * 100:.0f}%"
             lines.append(
                 f"| {DISPLAY.get(row['model'], row['model'])} | {row['mae']:,.1f} | {row['rmse']:,.1f} | "
-                f"{row['mase']:.3f} | {row['pinball']:.3f} | {row['coverage80'] * 100:.0f}% | "
+                f"{row['mase']:.3f} | {row['pinball']:.3f} | {coverage} | "
                 f"{row['mae_vs_baseline']:.2f}× |"
             )
         lines += [
