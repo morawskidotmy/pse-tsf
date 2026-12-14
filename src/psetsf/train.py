@@ -105,14 +105,24 @@ def _validation_loss(
     horizon_patches: int,
     device: str,
     batch_size: int,
-) -> float:
+) -> tuple[float, float]:
+    """Quantile loss and median MAE (in the series' own unit) on the validation windows.
+
+    The 103-quantile loss is dominated by the tails, so the checkpoint is chosen on the median
+    MAE — the error the report's headline number uses.
+    """
     model.eval()
-    total, count = 0.0, 0
+    total, mae_total, count = 0.0, 0.0, 0
     with torch.no_grad():
         for (x, y) in _iter_batches((contexts, targets), batch_size):
-            total += float(_loss(model, x, y, horizon_patches, device)) * len(x)
+            context = torch.from_numpy(x).to(device)
+            target = torch.from_numpy(y).to(device)
+            out = model(context=context, num_output_patches=horizon_patches, future_target=target)
+            total += float(out.loss) * len(x)
+            median = out.quantile_preds[:, model.median_index, : target.shape[1]]
+            mae_total += float((median - target).abs().mean()) * len(x)
             count += len(x)
-    return total / max(count, 1)
+    return total / max(count, 1), mae_total / max(count, 1)
 
 
 def fine_tune(
@@ -182,11 +192,13 @@ def fine_tune(
     best_path = out_dir / "best.pt"
     history: list[dict] = []
     # the pretrained checkpoint is the bar to beat: if fine-tuning never improves the validation
-    # loss, the bench keeps (and reports) the zero-shot weights instead of a degraded model.
-    initial_val_loss = _validation_loss(model, val_x, val_y, horizon_patches, config.device, config.batch_size)
-    log(f"[train] pretrained val loss {initial_val_loss:.4f}")
-    history.append({"step": 0, "loss": float("nan"), "val_loss": initial_val_loss})
-    best = {"val_loss": initial_val_loss, "step": 0, "path": best_path}
+    # median MAE, the bench keeps (and reports) the zero-shot weights instead of a degraded model.
+    initial_val_loss, initial_val_mae = _validation_loss(
+        model, val_x, val_y, horizon_patches, config.device, config.batch_size
+    )
+    log(f"[train] pretrained val loss {initial_val_loss:.4f} · median MAE {initial_val_mae:.2f}")
+    history.append({"step": 0, "loss": float("nan"), "val_loss": initial_val_loss, "val_mae": initial_val_mae})
+    best = {"val_loss": initial_val_loss, "val_mae": initial_val_mae, "step": 0, "path": best_path}
     torch.save(model.state_dict(), best_path)
     step = 0
     while step < config.steps:
@@ -206,13 +218,21 @@ def fine_tune(
             if step == 1 or step % 25 == 0:
                 log(f"[train] step {step}/{config.steps} loss {train_loss:.4f} lr {lr_at(step):.2e}")
             if step % config.eval_every == 0 or step == config.steps:
-                val_loss = _validation_loss(
+                val_loss, val_mae = _validation_loss(
                     model, val_x, val_y, horizon_patches, config.device, config.batch_size
                 )
-                history.append({"step": step, "loss": train_loss, "val_loss": val_loss, "lr": lr_at(step)})
-                log(f"[train] step {step} · val loss {val_loss:.4f}")
-                if val_loss < best["val_loss"]:
-                    best = {"val_loss": val_loss, "step": step, "path": best_path}
+                history.append(
+                    {
+                        "step": step,
+                        "loss": train_loss,
+                        "val_loss": val_loss,
+                        "val_mae": val_mae,
+                        "lr": lr_at(step),
+                    }
+                )
+                log(f"[train] step {step} · val loss {val_loss:.4f} · median MAE {val_mae:.2f}")
+                if val_mae < best["val_mae"]:
+                    best = {"val_loss": val_loss, "val_mae": val_mae, "step": step, "path": best_path}
                     torch.save(model.state_dict(), best_path)
                 model.train()
             if step >= config.steps:
@@ -235,7 +255,9 @@ def fine_tune(
         "val_windows": int(len(val_x)),
         "horizon_patches": horizon_patches,
         "initial_val_loss": initial_val_loss,
+        "initial_val_mae": initial_val_mae,
         "best_val_loss": best["val_loss"],
+        "best_val_mae": best["val_mae"],
         "best_step": best["step"],
         "kept_pretrained": best["step"] == 0,
         "final_train_loss": history[-1]["loss"] if history else None,

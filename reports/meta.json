@@ -1,18 +1,23 @@
 {
-  "run_id": "20261214-2142",
-  "model_id": "amazon/chronos-3-base",
-  "params": "473M parameters",
-  "fine_tune": "full fine-tune, every weight",
+  "run_id": "20261214-2318",
+  "model_id": "amazon/chronos-3-small",
+  "params": "156M parameters",
+  "fine_tune": "full fine-tune, one model per series",
+  "models": {
+    "load": "models/20261214-2318-small-load/model",
+    "price": "models/20261214-2318-small-price/model"
+  },
   "context_length": 672,
   "horizon": 96,
   "days": 14,
   "origins": 14,
   "data_range": "load: 2024-06-13 \u2192 2026-12-14 \u00b7 price: 2024-06-13 \u2192 2026-12-15",
-  "train_windows": 3209,
-  "steps": 450,
+  "train_windows": 3208,
+  "steps": 500,
   "lr": 1e-05,
-  "runtime": "5305s",
+  "runtime": "2158s",
   "device": "cpu",
+  "inference": "native 15-minute resolution, context upsampling off",
   "chronos_version": "3.0.0",
-  "generated": "2026-12-14T23:10:30+00:00"
+  "generated": "2026-12-14T23:53:59+00:00"
 }

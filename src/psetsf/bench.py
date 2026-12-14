@@ -82,6 +82,7 @@ class ChronosForecaster:
         quantile_levels: tuple[float, float] = (0.1, 0.9),
         batch_size: int = 32,
         context_upsampling: bool = False,
+        symmetric_averaging: bool = False,
     ) -> None:
         self.pipeline = pipeline
         self.name = name
@@ -92,6 +93,11 @@ class ChronosForecaster:
         # resolutions). Fine-tuning here happens at the native 15-minute resolution, so the
         # bench runs both models the same way: no upsampling.
         self.context_upsampling = context_upsampling
+        # ``symmetric_averaging`` averages each forecast with the negation of the forecast of the
+        # negated series. It assumes the checkpoint stayed symmetric around zero, which a
+        # fine-tune on positive-only data does not preserve, so the bench switches it off for
+        # every model instead of silently favouring one.
+        self.symmetric_averaging = symmetric_averaging
 
     def predict(self, series: pd.Series, origin: pd.Timestamp, horizon: int) -> Forecast:
         history, timestamps = _context(series, origin, self.context_length)
@@ -110,6 +116,7 @@ class ChronosForecaster:
             cross_learning=False,
             limit_prediction_length=False,
             context_upsampling=self.context_upsampling,
+            symmetric_averaging=self.symmetric_averaging,
         )
         prediction = prediction.sort_values("timestamp")
         low, mid, high = (str(level) for level in levels)

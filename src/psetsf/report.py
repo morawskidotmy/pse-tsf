@@ -268,21 +268,25 @@ def chart_training(history: list[dict] | None, path: Path) -> bool:
     fig, axes = plt.subplots(1, len(keys), figsize=(6 * len(keys), 3.2), squeeze=False, sharey=True)
     for ax, key in zip(axes[0], keys, strict=True):
         block = frame[frame["series"] == key] if key is not None else frame
-        ax.plot(block["step"], block["loss"], color=COLORS["chronos3-ft"], lw=1.2, label="train")
-        if "val_loss" in block and block["val_loss"].notna().any():
-            ax.plot(
+        ax.plot(block["step"], block["loss"], color=COLORS["chronos3-ft"], lw=1.2, label="train quantile loss")
+        ax.set_xlabel("step")
+        ax.set_ylabel("train quantile loss")
+        ax.set_title(f"Fine-tuning — {_label(key)}" if key else "Fine-tuning")
+        axis = ax
+        if "val_mae" in block and block["val_mae"].notna().any():
+            axis = ax.twinx()
+            axis.plot(
                 block["step"],
-                block["val_loss"],
+                block["val_mae"],
                 color=COLORS["chronos3-zero-shot"],
                 lw=1.8,
                 marker="o",
                 ms=3,
-                label="validation",
+                label="validation median MAE",
             )
-        ax.set_title(f"Fine-tuning loss — {_label(key)}" if key else "Fine-tuning loss")
-        ax.set_xlabel("step")
-        ax.set_ylabel("quantile loss (normalized)")
-        ax.legend()
+            axis.set_ylabel("validation median MAE")
+        lines = ax.get_lines() + (axis.get_lines() if axis is not ax else [])
+        ax.legend(lines, [line.get_label() for line in lines], loc="best")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
