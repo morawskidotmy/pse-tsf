@@ -397,7 +397,7 @@ def write_report(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PSE × Chronos-3 — forecast bench</title>
+<title>Forecasting the Polish grid with Chronos-3</title>
 <style>
   :root {{ color-scheme: light; }}
   * {{ box-sizing: border-box; }}
@@ -433,7 +433,7 @@ def write_report(
 <body>
 <main>
   <h1>PSE × Chronos-3 forecast bench</h1>
-  <p class="sub">15-minute national load and day-ahead price, 24 h horizon — fine-tuned Chronos-3 vs zero-shot, seasonal naive and PSE's own forecast. Generated {generated}.</p>
+  <p class="sub">Forecasting Polish national load and day-ahead prices with Chronos-3 — fine-tuned versus untrained, a seasonal naive and PSE's own forecast. One 24-hour forecast per day, scored on actuals the model never saw. Last run {generated}.</p>
 
   <div class="tiles">{tiles}</div>
 
@@ -455,7 +455,7 @@ def write_report(
     <dt>Source</dt><dd>PSE Data API <code>api.raporty.pse.pl</code> · <code>chronos-forecasting</code> {meta.get('chronos_version', '')}</dd>
   </dl>
 
-  <footer>Actuals and PSE forecasts come from the public PSE API; RCE is the Polish day-ahead market clearing price. Regenerate with <code>uv run psetsf run</code>.</footer>
+  <footer>Actuals and PSE forecasts come from the public PSE API; RCE is the Polish day-ahead market clearing price. Updated by running <code>uv run psetsf run</code>.</footer>
 </main>
 </body>
 </html>
@@ -469,12 +469,14 @@ def write_report(
 def _markdown(scores: pd.DataFrame, meta: dict, keys: list[str], has_training: bool, has_history: bool, generated: str) -> str:
     """GitHub-rendered version of the report (``reports/README.md``)."""
     lines = [
-        "# PSE × Chronos-3 forecast bench",
+        "# Forecast results",
         "",
-        f"15-minute national load and day-ahead price, 24 h horizon. Generated {generated}.",
+        "Chronos-3, fine-tuned on two and a half years of Polish grid data, forecasting the next 24 hours",
+        "of national load and day-ahead price. Each forecast was made once a day and scored on what",
+        "actually happened — the model had never seen those hours.",
         "",
-        f"Model `{meta.get('model_id', '')}` · {meta.get('fine_tune', '')} · "
-        f"{meta.get('steps', '')} steps · lr {meta.get('lr', '')} · {meta.get('train_windows', '')} windows.",
+        f"*Last run {generated} · `{meta.get('model_id', '')}`, "
+        f"{meta.get('origins', '')} daily forecasts*",
         "",
     ]
     for key in keys:
@@ -509,18 +511,16 @@ def _markdown(scores: pd.DataFrame, meta: dict, keys: list[str], has_training: b
     if has_history:
         lines += ["## Accuracy across runs", "", "![history](assets/history.png)", ""]
     lines += [
-        "## Protocol",
+        "## Run details",
         "",
-        f"- Context **{meta.get('context_length', '')} steps** ({int(meta.get('context_length', 0) / 4)} h), "
-        f"horizon **{meta.get('horizon', '')} steps** ({int(meta.get('horizon', 0) / 4)} h), 15-minute grid, UTC.",
-        f"- Rolling origin backtest, one forecast per day, **{meta.get('origins', '')} origins**.",
+        f"- Reads the previous **{int(meta.get('context_length', 0) / 4)} hours**, forecasts the next "
+        f"**{int(meta.get('horizon', 0) / 4)} hours** at 15-minute resolution (UTC).",
+        f"- One forecast per day for **{meta.get('origins', '')} days**, each scored on unseen actuals.",
         f"- Data: {meta.get('data_range', '')}.",
-        f"- Fine-tuning: full weights, {meta.get('steps', '')} steps, lr {meta.get('lr', '')}, "
-        f"{meta.get('train_windows', '')} windows; device `{meta.get('device', '')}`.",
-        f"- Runtime {meta.get('runtime', '')}; `chronos-forecasting` {meta.get('chronos_version', '')}.",
-        "",
-        "Actuals and PSE's own forecast come from the public PSE API "
-        "(`api.raporty.pse.pl`). Regenerate with `uv run psetsf run`.",
+        f"- Fine-tuning: all weights, {meta.get('steps', '')} steps at lr {meta.get('lr', '')} over "
+        f"{meta.get('train_windows', '')} windows, on `{meta.get('device', '')}` in {meta.get('runtime', '')}.",
+        f"- Built with `chronos-forecasting` {meta.get('chronos_version', '')}; data from the public "
+        "PSE API (`api.raporty.pse.pl`).",
         "",
     ]
     return "\n".join(lines)

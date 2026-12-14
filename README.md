@@ -3,7 +3,7 @@
 
   # pse-tsf
 
-  *How well does a time-series foundation model forecast the Polish power grid?*
+  *Forecasting the Polish power grid with a time-series foundation model*
 
   [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white)](https://www.python.org)
   [![Chronos-3](https://img.shields.io/badge/model-Chronos--3-d97706?style=flat-square)](https://huggingface.co/amazon/chronos-3-base)
@@ -63,7 +63,7 @@ Chronos-3 ships without an official fine-tuning script, but the model exposes it
 the trainer is a plain PyTorch loop: AdamW, warmup + cosine decay, gradient clipping and a
 chronological validation split.
 
-## What is measured
+## Reading the results
 
 | metric | meaning |
 |---|---|
@@ -73,7 +73,7 @@ chronological validation split.
 | 80 % coverage | share of actuals inside the predicted 10–90 % band (target: 80 %) |
 | vs naive | relative MAE; below 1.0 beats repeating yesterday |
 
-## Run it yourself
+## Running it
 
 ```bash
 psetsf fetch                                            # refresh data
