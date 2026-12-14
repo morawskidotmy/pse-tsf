@@ -1,0 +1,266 @@
+"""Command line entry point: ``psetsf fetch``, ``psetsf run``, ``psetsf upload``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from . import bench, data, report, train, upload
+from .data import SERIES
+
+MODEL_IDS = {
+    "tiny": "amazon/chronos-3-tiny",
+    "mini": "amazon/chronos-3-mini",
+    "small": "amazon/chronos-3-small",
+    "base": "amazon/chronos-3-base",
+    "large": "amazon/chronos-3-large",
+}
+
+HUB_REPO_SUFFIX = "chronos-3-{size}-pse"
+
+
+def _keys(value: str) -> list[str]:
+    keys = [part.strip() for part in value.split(",") if part.strip()]
+    unknown = [key for key in keys if key not in SERIES]
+    if unknown:
+        raise SystemExit(f"unknown series {unknown}; choose from {sorted(SERIES)}")
+    return keys
+
+
+def _fetch(keys: list[str], data_dir: Path, *, since: str | None = None, log=print) -> None:
+    for key in keys:
+        spec = SERIES[key]
+        started = time.time()
+        frame = data.update_series(spec, data_dir, since=since)
+        observed = frame.dropna(subset=["value"])
+        log(
+            f"[fetch] {spec.entity}: {len(frame):,} rows, "
+            f"{observed['timestamp'].min()} → {observed['timestamp'].max()} "
+            f"({time.time() - started:.1f}s)"
+        )
+    data.build_panel(data_dir, keys)
+    data.build_baseline(data_dir, keys)
+
+
+def _load(keys: list[str], data_dir: Path) -> tuple[dict[str, pd.Series], dict[str, pd.Series | None]]:
+    series_map = {key: data.load_series(data_dir, key) for key in keys}
+    baseline_map = {key: data.load_baseline_series(data_dir, key) for key in keys}
+    return series_map, baseline_map
+
+
+def _forecasters(pipelines: dict[str, object], key: str, baseline: pd.Series | None, *, context: int):
+    forecasters: dict[str, bench.Forecaster] = {"seasonal-naive": bench.SeasonalNaive()}
+    if baseline is not None:
+        forecasters["pse-forecast"] = bench.PSEForecast(baseline)
+    for name, pipeline in pipelines.items():
+        forecasters[name] = bench.ChronosForecaster(pipeline, name, context_length=context)
+    return forecasters
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    _fetch(_keys(args.series), Path(args.data_dir), since=args.since)
+    summary = data.coverage_summary(Path(args.data_dir), _keys(args.series))
+    print(summary.to_string(index=False))
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from chronos import Chronos3Pipeline
+
+    started = time.time()
+    keys = _keys(args.series)
+    data_dir = Path(args.data_dir)
+    models_dir = Path(args.models_dir)
+    reports_dir = Path(args.reports_dir)
+    run_id = datetime.now(UTC).strftime("%Y%m%d-%H%M")
+    horizon = args.horizon
+    context = args.context_length
+
+    if not args.skip_fetch:
+        _fetch(keys, data_dir)
+    series_map, baseline_map = _load(keys, data_dir)
+    for key, series in series_map.items():
+        print(f"[data] {key}: {len(series):,} steps, {series.index.min()} → {series.index.max()}")
+
+    first_origin = min(bench.origins_for(series, days=args.days, horizon=horizon)[0] for series in series_map.values())
+    print(f"[bench] backtest origins start {first_origin}, {args.days} days × {horizon} steps")
+
+    model_id = MODEL_IDS[args.model_size]
+    pipelines: dict[str, object] = {}
+    train_result = None
+    if args.skip_train and args.model_dir:
+        ft_dir = Path(args.model_dir)
+        print(f"[train] reusing checkpoint {ft_dir}")
+    else:
+        config = train.TrainConfig(
+            model_id=model_id,
+            series=tuple(keys),
+            context_length=context,
+            horizon=horizon,
+            stride=args.stride,
+            batch_size=args.batch_size,
+            steps=args.steps,
+            lr=args.lr,
+            device=args.device,
+            threads=args.threads,
+            max_windows_per_series=args.max_windows,
+        )
+        run_dir = models_dir / f"{run_id}-{args.model_size}"
+        train_result = train.fine_tune(config, series_map, run_dir, end_before=first_origin)
+        ft_dir = Path(train_result["model_dir"])
+        print(f"[train] checkpoint at {ft_dir} ({train_result['summary']['runtime_s']:.0f}s)")
+
+    pipelines["chronos3-ft"] = Chronos3Pipeline.from_pretrained(ft_dir, device_map=args.device)
+    pipelines["chronos3-zero-shot"] = Chronos3Pipeline.from_pretrained(model_id, device_map=args.device)
+
+    backtest_parts = []
+    for key in keys:
+        forecasters = _forecasters(pipelines, key, baseline_map[key], context=context)
+        backtest_parts.append(
+            bench.run_backtest({key: series_map[key]}, forecasters, horizons=horizon, days=args.days)
+        )
+    predictions = pd.concat(backtest_parts, ignore_index=True)
+    scores = bench.skill_vs_baseline(bench.score(predictions, series_map))
+
+    latest_parts = []
+    for key in keys:
+        origin = series_map[key].index.max() + pd.Timedelta(minutes=15)
+        forecasters = _forecasters(pipelines, key, baseline_map[key], context=context)
+        latest_parts.append(bench.run_backtest({key: series_map[key]}, forecasters, horizons=horizon, origin=origin))
+    latest = pd.concat(latest_parts, ignore_index=True)
+
+    profile = bench.horizon_profile(predictions)
+    daily = bench.daily_accuracy(predictions)
+    span = {key: series.index for key, series in series_map.items()}
+    data_range = " · ".join(
+        f"{key}: {index.min():%Y-%m-%d} → {index.max():%Y-%m-%d}" for key, index in span.items()
+    )
+    meta = {
+        "run_id": run_id,
+        "model_id": model_id,
+        "params": f"{train.PARAMS.get(model_id, 0) / 1e6:.0f}M parameters",
+        "fine_tune": "full fine-tune, every weight",
+        "context_length": context,
+        "horizon": horizon,
+        "days": args.days,
+        "origins": args.days,
+        "data_range": data_range,
+        "train_windows": train_result["summary"]["train_windows"] if train_result else "reused",
+        "steps": train_result["summary"]["config"]["steps"] if train_result else "–",
+        "lr": train_result["summary"]["config"]["lr"] if train_result else "–",
+        "runtime": f"{time.time() - started:.0f}s",
+        "device": args.device,
+        "chronos_version": __import__("chronos").__version__,
+        "generated": datetime.now(UTC).isoformat(timespec="seconds"),
+        "source_url": "https://github.com/",
+    }
+
+    scores = scores.sort_values(["series", "mae"])
+    report.write_report(
+        out_dir=reports_dir,
+        scores=scores,
+        predictions=predictions,
+        latest=latest,
+        series_map=series_map,
+        profile=profile,
+        daily=daily,
+        meta=meta,
+        train_history=train_result["history"] if train_result else None,
+        history_path=reports_dir / "history.csv",
+    )
+    report.append_history(reports_dir / "history.csv", scores, meta)
+    (reports_dir / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    print(f"[report] wrote {reports_dir / 'index.html'}")
+    print(scores.to_string(index=False))
+
+    if args.push:
+        repo = args.repo_id or HUB_REPO_SUFFIX.format(size=args.model_size)
+        url = upload.push(
+            model_dir=ft_dir,
+            repo_id=repo,
+            meta=meta,
+            scores=scores,
+            report_dir=reports_dir,
+            images=["forecast_load.png", "forecast_price.png", "skill.png", "training.png"],
+            private=args.private,
+        )
+        print(f"[upload] {url}")
+    return 0
+
+
+def cmd_upload(args: argparse.Namespace) -> int:
+    reports_dir = Path(args.reports_dir)
+    scores = pd.read_csv(reports_dir / "metrics.csv")
+    meta = json.loads((reports_dir / "meta.json").read_text())
+    repo = args.repo_id or HUB_REPO_SUFFIX.format(size=args.model_size)
+    url = upload.push(
+        model_dir=Path(args.model_dir),
+        repo_id=repo,
+        meta=meta,
+        scores=scores,
+        report_dir=reports_dir,
+        images=["forecast_load.png", "forecast_price.png", "skill.png", "training.png"],
+        private=args.private,
+    )
+    print(url)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="psetsf",
+        description="Chronos-3 forecast bench on PSE (Polish Power System) API data.",
+    )
+    parser.add_argument("--data-dir", default="data")
+    parser.add_argument("--models-dir", default="models")
+    parser.add_argument("--reports-dir", default="reports")
+    parser.add_argument("--series", default="load,price", help="comma separated: load,price")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    fetch = sub.add_parser("fetch", help="download/refresh PSE data into the local cache")
+    fetch.add_argument("--since", default=None, help="first business date (YYYY-MM-DD)")
+    fetch.set_defaults(func=cmd_fetch)
+
+    run = sub.add_parser("run", help="fetch, fine-tune, backtest, forecast and write the report")
+    run.add_argument("--model-size", default="tiny", choices=sorted(MODEL_IDS))
+    run.add_argument("--steps", type=int, default=300)
+    run.add_argument("--lr", type=float, default=5e-5)
+    run.add_argument("--batch-size", type=int, default=8)
+    run.add_argument("--context-length", type=int, default=672)
+    run.add_argument("--horizon", type=int, default=96)
+    run.add_argument("--stride", type=int, default=96)
+    run.add_argument("--days", type=int, default=14, help="backtest origins (one per day)")
+    run.add_argument("--device", default="cpu")
+    run.add_argument("--threads", type=int, default=8)
+    run.add_argument("--max-windows", type=int, default=None)
+    run.add_argument("--skip-fetch", action="store_true")
+    run.add_argument("--skip-train", action="store_true", help="reuse --model-dir")
+    run.add_argument("--model-dir", default=None)
+    run.add_argument("--push", action="store_true", help="upload the fine-tuned model to the HF Hub")
+    run.add_argument("--repo-id", default=None)
+    run.add_argument("--private", action="store_true")
+    run.set_defaults(func=cmd_run)
+
+    up = sub.add_parser("upload", help="upload an existing checkpoint + the current report")
+    up.add_argument("--model-dir", required=True)
+    up.add_argument("--model-size", default="tiny", choices=sorted(MODEL_IDS))
+    up.add_argument("--repo-id", default=None)
+    up.add_argument("--private", action="store_true")
+    up.set_defaults(func=cmd_upload)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,51 @@
+[project]
+name = "pse-tsf"
+version = "0.1.0"
+description = "Chronos-3 time-series foundation model bench on PSE (Polish Power System) API data"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "chronos-forecasting>=3.0",
+    "huggingface_hub>=0.27",
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "pandas[pyarrow]>=2.2",
+    "torch>=2.6",
+    "tqdm>=4.66",
+]
+
+[project.scripts]
+psetsf = "psetsf.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/psetsf"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.uv]
+cache-dir = ".uv-cache"
+
+# CPU-only torch: this repo is designed to run on machines without a GPU.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
