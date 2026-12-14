@@ -186,7 +186,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "lr": first_summary.get("config", {}).get("lr", "–"),
         "runtime": f"{time.time() - started:.0f}s",
         "device": args.device,
-        "inference": "native 15-minute resolution, context upsampling off",
+        "inference": "native 15-minute resolution; context upsampling and symmetric averaging off",
         "chronos_version": __import__("chronos").__version__,
         "generated": datetime.now(UTC).isoformat(timespec="seconds"),
     }
