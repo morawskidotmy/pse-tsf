@@ -81,12 +81,17 @@ class ChronosForecaster:
         context_length: int = CONTEXT_DEFAULT,
         quantile_levels: tuple[float, float] = (0.1, 0.9),
         batch_size: int = 32,
+        context_upsampling: bool = False,
     ) -> None:
         self.pipeline = pipeline
         self.name = name
         self.context_length = context_length
         self.quantile_levels = quantile_levels
         self.batch_size = batch_size
+        # Chronos-3 upsamples short histories 4x by default (it was pretrained on many
+        # resolutions). Fine-tuning here happens at the native 15-minute resolution, so the
+        # bench runs both models the same way: no upsampling.
+        self.context_upsampling = context_upsampling
 
     def predict(self, series: pd.Series, origin: pd.Timestamp, horizon: int) -> Forecast:
         history, timestamps = _context(series, origin, self.context_length)
@@ -104,6 +109,7 @@ class ChronosForecaster:
             batch_size=self.batch_size,
             cross_learning=False,
             limit_prediction_length=False,
+            context_upsampling=self.context_upsampling,
         )
         prediction = prediction.sort_values("timestamp")
         low, mid, high = (str(level) for level in levels)

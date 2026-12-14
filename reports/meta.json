@@ -1,0 +1,18 @@
+{
+  "run_id": "20261214-2041",
+  "model_id": "amazon/chronos-3-base",
+  "params": "473M parameters",
+  "fine_tune": "full fine-tune, every weight",
+  "context_length": 672,
+  "horizon": 96,
+  "days": 14,
+  "origins": 14,
+  "data_range": "load: 2024-06-13 \u2192 2026-12-14 \u00b7 price: 2024-06-13 \u2192 2026-12-15",
+  "train_windows": 3209,
+  "steps": 600,
+  "lr": 4e-05,
+  "runtime": "3160s",
+  "device": "cpu",
+  "chronos_version": "3.0.0",
+  "generated": "2026-12-14T21:34:24+00:00"
+}

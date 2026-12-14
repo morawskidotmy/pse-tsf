@@ -519,6 +519,7 @@ def _markdown(scores: pd.DataFrame, meta: dict, keys: list[str], has_training: b
         f"- Data: {meta.get('data_range', '')}.",
         f"- Fine-tuning: all weights, {meta.get('steps', '')} steps at lr {meta.get('lr', '')} over "
         f"{meta.get('train_windows', '')} windows, on `{meta.get('device', '')}` in {meta.get('runtime', '')}.",
+        f"- Inference: {meta.get('inference', 'native 15-minute resolution')} for both models.",
         f"- Built with `chronos-forecasting` {meta.get('chronos_version', '')}; data from the public "
         "PSE API (`api.raporty.pse.pl`).",
         "",

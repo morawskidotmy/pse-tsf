@@ -179,9 +179,15 @@ def fine_tune(
         progress = (step - config.warmup_steps) / max(1, config.steps - config.warmup_steps)
         return config.lr * (0.1 + 0.9 * 0.5 * (1 + np.cos(np.pi * progress)))
 
-    best = {"val_loss": float("inf"), "step": -1, "path": None}
     best_path = out_dir / "best.pt"
     history: list[dict] = []
+    # the pretrained checkpoint is the bar to beat: if fine-tuning never improves the validation
+    # loss, the bench keeps (and reports) the zero-shot weights instead of a degraded model.
+    initial_val_loss = _validation_loss(model, val_x, val_y, horizon_patches, config.device, config.batch_size)
+    log(f"[train] pretrained val loss {initial_val_loss:.4f}")
+    history.append({"step": 0, "loss": float("nan"), "val_loss": initial_val_loss})
+    best = {"val_loss": initial_val_loss, "step": 0, "path": best_path}
+    torch.save(model.state_dict(), best_path)
     step = 0
     while step < config.steps:
         for (x, y) in _iter_batches((train_x, train_y), config.batch_size, shuffle=True):
@@ -228,8 +234,10 @@ def fine_tune(
         "train_windows": int(len(train_x)),
         "val_windows": int(len(val_x)),
         "horizon_patches": horizon_patches,
+        "initial_val_loss": initial_val_loss,
         "best_val_loss": best["val_loss"],
         "best_step": best["step"],
+        "kept_pretrained": best["step"] == 0,
         "final_train_loss": history[-1]["loss"] if history else None,
         "runtime_s": runtime,
     }

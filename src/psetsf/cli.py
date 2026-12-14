@@ -145,11 +145,16 @@ def cmd_run(args: argparse.Namespace) -> int:
     data_range = " · ".join(
         f"{key}: {index.min():%Y-%m-%d} → {index.max():%Y-%m-%d}" for key, index in span.items()
     )
+    kept_pretrained = bool(train_result and train_result["summary"].get("kept_pretrained"))
     meta = {
         "run_id": run_id,
         "model_id": model_id,
         "params": f"{train.PARAMS.get(model_id, 0) / 1e6:.0f}M parameters",
-        "fine_tune": "full fine-tune, every weight",
+        "fine_tune": (
+            "fine-tuning rejected — zero-shot weights kept"
+            if kept_pretrained
+            else "full fine-tune, every weight"
+        ),
         "context_length": context,
         "horizon": horizon,
         "days": args.days,
@@ -160,6 +165,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "lr": train_result["summary"]["config"]["lr"] if train_result else "–",
         "runtime": f"{time.time() - started:.0f}s",
         "device": args.device,
+        "inference": "native 15-minute resolution, context upsampling off",
         "chronos_version": __import__("chronos").__version__,
         "generated": datetime.now(UTC).isoformat(timespec="seconds"),
     }
