@@ -94,6 +94,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     model_id = MODEL_IDS[args.model_size]
     pipelines: dict[str, object] = {}
     train_result = None
+    if args.skip_train and not args.model_dir:
+        raise SystemExit("--skip-train needs --model-dir")
     if args.skip_train and args.model_dir:
         ft_dir = Path(args.model_dir)
         print(f"[train] reusing checkpoint {ft_dir}")
@@ -107,6 +109,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             batch_size=args.batch_size,
             steps=args.steps,
             lr=args.lr,
+            eval_every=args.eval_every,
+            max_val_windows=args.max_val_windows,
             device=args.device,
             threads=args.threads,
             max_windows_per_series=args.max_windows,
@@ -162,6 +166,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     }
 
     scores = scores.sort_values(["series", "mae"])
+    report.append_history(reports_dir / "history.csv", scores, meta)
     report.write_report(
         out_dir=reports_dir,
         scores=scores,
@@ -174,7 +179,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         train_history=train_result["history"] if train_result else None,
         history_path=reports_dir / "history.csv",
     )
-    report.append_history(reports_dir / "history.csv", scores, meta)
     (reports_dir / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
     print(f"[report] wrote {reports_dir / 'index.html'}")
     print(scores.to_string(index=False))
@@ -236,6 +240,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--horizon", type=int, default=96)
     run.add_argument("--stride", type=int, default=96)
     run.add_argument("--days", type=int, default=14, help="backtest origins (one per day)")
+    run.add_argument("--eval-every", type=int, default=50)
+    run.add_argument("--max-val-windows", type=int, default=60)
     run.add_argument("--device", default="cpu")
     run.add_argument("--threads", type=int, default=8)
     run.add_argument("--max-windows", type=int, default=None)

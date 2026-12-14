@@ -9,7 +9,6 @@ own pinball loss in normalized units.
 
 from __future__ import annotations
 
-import copy
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -44,6 +43,7 @@ class TrainConfig:
     grad_clip: float = 1.0
     val_share: float = 0.1
     eval_every: int = 50
+    max_val_windows: int = 60
     seed: int = 0
     device: str = "cpu"
     threads: int = 8
@@ -144,6 +144,7 @@ def fine_tune(
     split = max(1, int(len(contexts) * (1 - config.val_share)))
     train_x, train_y = contexts[:split], targets[:split]
     val_x, val_y = contexts[split:], targets[split:]
+    val_x, val_y = val_x[: config.max_val_windows], val_y[: config.max_val_windows]
     log(f"[train] {len(train_x)} train / {len(val_x)} val windows from series {sorted(set(ids))}")
 
     model = Chronos3Model.from_pretrained(config.model_id, dtype=torch.float32)
@@ -170,7 +171,8 @@ def fine_tune(
         progress = (step - config.warmup_steps) / max(1, config.steps - config.warmup_steps)
         return config.lr * (0.1 + 0.9 * 0.5 * (1 + np.cos(np.pi * progress)))
 
-    best = {"val_loss": float("inf"), "step": -1, "state": None}
+    best = {"val_loss": float("inf"), "step": -1, "path": None}
+    best_path = out_dir / "best.pt"
     history: list[dict] = []
     step = 0
     while step < config.steps:
@@ -196,13 +198,15 @@ def fine_tune(
                 history.append({"step": step, "loss": train_loss, "val_loss": val_loss, "lr": lr_at(step)})
                 log(f"[train] step {step} · val loss {val_loss:.4f}")
                 if val_loss < best["val_loss"]:
-                    best = {"val_loss": val_loss, "step": step, "state": copy.deepcopy(model.state_dict())}
+                    best = {"val_loss": val_loss, "step": step, "path": best_path}
+                    torch.save(model.state_dict(), best_path)
                 model.train()
             if step >= config.steps:
                 break
 
-    if best["state"] is not None:
-        model.load_state_dict(best["state"])
+    if best["path"] is not None:
+        model.load_state_dict(torch.load(best["path"], map_location=config.device))
+        Path(best["path"]).unlink(missing_ok=True)
     model.eval()
 
     model_dir = out_dir / "model"

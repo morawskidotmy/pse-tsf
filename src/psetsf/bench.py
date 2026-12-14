@@ -106,14 +106,11 @@ class ChronosForecaster:
             limit_prediction_length=False,
         )
         prediction = prediction.sort_values("timestamp")
-        pivot = prediction.pivot_table(index="timestamp", columns="quantile", values="predictions").reindex(
-            columns=levels
-        )
-        median = pivot[0.5].to_numpy(dtype=float)
+        low, mid, high = (str(level) for level in levels)
         return Forecast(
-            median=median,
-            lo=pivot[self.quantile_levels[0]].to_numpy(dtype=float),
-            hi=pivot[self.quantile_levels[1]].to_numpy(dtype=float),
+            median=prediction[mid].to_numpy(dtype=float),
+            lo=prediction[low].to_numpy(dtype=float),
+            hi=prediction[high].to_numpy(dtype=float),
         )
 
 

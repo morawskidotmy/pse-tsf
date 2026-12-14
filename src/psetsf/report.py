@@ -45,7 +45,7 @@ def _style() -> None:
             "axes.labelcolor": MUTED,
             "axes.titlecolor": INK,
             "axes.titlesize": 12,
-            "axes.titleweight": "600",
+            "axes.titleweight": "bold",
             "axes.labelsize": 10,
             "axes.grid": True,
             "grid.color": GRID,
@@ -63,7 +63,10 @@ def _style() -> None:
     )
 
 
-def _local(index: pd.DatetimeIndex | pd.Series) -> pd.DatetimeIndex:
+def _local(index):
+    """UTC-naive timestamps → Europe/Warsaw for display (scalar or index)."""
+    if isinstance(index, pd.Timestamp):
+        return index.tz_localize("UTC").tz_convert(LOCAL_TZ) if index.tz is None else index.tz_convert(LOCAL_TZ)
     index = pd.DatetimeIndex(index)
     if index.tz is None:
         index = index.tz_localize("UTC")
@@ -91,14 +94,14 @@ def chart_forecast(
     key: str,
     path: Path,
     *,
-    context_hours: int = 96,
+    context_hours: int = 72,
 ) -> None:
     """Recent actuals plus the 24 h forecast of every model."""
     origin = latest["timestamp"].min()
     start = origin - pd.Timedelta(hours=context_hours)
     history = actual[(actual.index >= start) & (actual.index < origin)]
 
-    fig, ax = plt.subplots(figsize=(11, 4.4))
+    fig, ax = plt.subplots(figsize=(11, 4.6))
     ax.plot(_local(history.index), history.to_numpy(), color=INK, lw=1.6, label="Actual")
     ax.axvline(_local(origin), color=MUTED, lw=1, ls=":", label=None)
     ax.annotate(
@@ -144,9 +147,11 @@ def chart_forecast(
 
     ax.set_title(f"{_label(key)} — next 24 hours from {_local(pd.DatetimeIndex([origin]))[0]:%Y-%m-%d %H:%M} {LOCAL_TZ}")
     ax.set_ylabel(_unit(key))
+    ax.xaxis.set_major_locator(mdates.HourLocator(interval=12, tz=LOCAL_TZ))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%a %H:%M", tz=LOCAL_TZ))
+    ax.xaxis.set_minor_locator(mdates.HourLocator(interval=3, tz=LOCAL_TZ))
     ax.margins(x=0.01)
-    ax.legend(loc="upper left", ncols=3)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncols=4)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
