@@ -128,6 +128,7 @@ def fine_tune(
 
     started = time.time()
     out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     raw_log = log
     torch.set_num_threads(config.threads)
     torch.manual_seed(config.seed)
