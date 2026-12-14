@@ -39,18 +39,18 @@
 <body>
 <main>
   <h1>PSE × Chronos-3 forecast bench</h1>
-  <p class="sub">Forecasting Polish national load and day-ahead prices with Chronos-3 — fine-tuned versus untrained, a seasonal naive and PSE's own forecast. One 24-hour forecast per day, scored on actuals the model never saw. Last run 2026-12-14 22:34 CET.</p>
+  <p class="sub">Forecasting Polish national load and day-ahead prices with Chronos-3 — fine-tuned versus untrained, a seasonal naive and PSE's own forecast. One 24-hour forecast per day, scored on actuals the model never saw. Last run 2026-12-15 00:10 CET.</p>
 
   <div class="tiles">
       <div class="tile">
         <div class="tile-label">KSE load</div>
-        <div class="tile-value">2,947<span> MW</span></div>
-        <div class="tile-sub">MASE 2.18 · 2.43× naive</div>
+        <div class="tile-value">854<span> MW</span></div>
+        <div class="tile-sub">MASE 0.63 · 0.70× naive</div>
       </div>
       <div class="tile">
         <div class="tile-label">RCE day-ahead price</div>
-        <div class="tile-value">630<span> PLN/MWh</span></div>
-        <div class="tile-sub">MASE 4.59 · 1.17× naive</div>
+        <div class="tile-value">408<span> PLN/MWh</span></div>
+        <div class="tile-sub">MASE 2.97 · 0.76× naive</div>
       </div></div>
 
   <figure><img src="assets/skill.png" alt="skill vs seasonal naive"></figure>
@@ -76,13 +76,13 @@
   <tbody>
     <tr>
       <td>Chronos-3 zero-shot</td>
-      <td>370.4</td>
-      <td>475.5</td>
-      <td>0.274</td>
-      <td>126.444</td>
+      <td>387.3</td>
+      <td>490.0</td>
+      <td>0.287</td>
+      <td>131.513</td>
       <td>90%</td>
       <td>0.017</td>
-      <td>0.30×</td>
+      <td>0.32×</td>
     </tr>
     <tr>
       <td>PSE forecast</td>
@@ -95,6 +95,16 @@
       <td>0.43×</td>
     </tr>
     <tr>
+      <td>Chronos-3 fine-tuned</td>
+      <td>853.6</td>
+      <td>1,065.2</td>
+      <td>0.632</td>
+      <td>268.617</td>
+      <td>83%</td>
+      <td>0.039</td>
+      <td>0.70×</td>
+    </tr>
+    <tr>
       <td>Seasonal naive</td>
       <td>1,215.4</td>
       <td>1,817.4</td>
@@ -103,16 +113,6 @@
       <td>85%</td>
       <td>0.057</td>
       <td>1.00×</td>
-    </tr>
-    <tr>
-      <td>Chronos-3 fine-tuned</td>
-      <td>2,947.3</td>
-      <td>3,353.7</td>
-      <td>2.183</td>
-      <td>1138.110</td>
-      <td>22%</td>
-      <td>0.137</td>
-      <td>2.43×</td>
     </tr>
   </tbody>
 </table>
@@ -139,14 +139,24 @@
   </thead>
   <tbody>
     <tr>
+      <td>Chronos-3 fine-tuned</td>
+      <td>407.9</td>
+      <td>611.7</td>
+      <td>2.975</td>
+      <td>137.976</td>
+      <td>71%</td>
+      <td>0.290</td>
+      <td>0.76×</td>
+    </tr>
+    <tr>
       <td>Chronos-3 zero-shot</td>
-      <td>423.8</td>
-      <td>622.3</td>
-      <td>3.091</td>
-      <td>136.522</td>
+      <td>421.3</td>
+      <td>625.4</td>
+      <td>3.073</td>
+      <td>137.845</td>
       <td>77%</td>
-      <td>0.306</td>
-      <td>0.79×</td>
+      <td>0.305</td>
+      <td>0.78×</td>
     </tr>
     <tr>
       <td>Seasonal naive</td>
@@ -157,16 +167,6 @@
       <td>40%</td>
       <td>0.383</td>
       <td>1.00×</td>
-    </tr>
-    <tr>
-      <td>Chronos-3 fine-tuned</td>
-      <td>629.6</td>
-      <td>816.6</td>
-      <td>4.592</td>
-      <td>246.442</td>
-      <td>35%</td>
-      <td>0.469</td>
-      <td>1.17×</td>
     </tr>
   </tbody>
 </table>
@@ -184,8 +184,8 @@
     <dt>Context / horizon</dt><dd>672 steps (168 h) → 96 steps (24 h)</dd>
     <dt>Backtest</dt><dd>rolling origin, one forecast per day, 14 origins</dd>
     <dt>Data</dt><dd>load: 2024-06-13 → 2026-12-14 · price: 2024-06-13 → 2026-12-15</dd>
-    <dt>Train windows</dt><dd>3209 · 600 steps · lr 4e-05</dd>
-    <dt>Runtime</dt><dd>3160s</dd>
+    <dt>Train windows</dt><dd>3209 · 450 steps · lr 1e-05</dd>
+    <dt>Runtime</dt><dd>5305s</dd>
     <dt>Source</dt><dd>PSE Data API <code>api.raporty.pse.pl</code> · <code>chronos-forecasting</code> 3.0.0</dd>
   </dl>
 

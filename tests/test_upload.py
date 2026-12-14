@@ -22,8 +22,8 @@ class FakeApi:
     def create_repo(self, repo_id, repo_type="model", private=False, exist_ok=True):
         self.created.append((repo_id, repo_type, private))
 
-    def upload_folder(self, folder_path, repo_id, repo_type="model"):
-        self.uploaded.append((str(folder_path), repo_id))
+    def upload_folder(self, folder_path, repo_id, repo_type="model", path_in_repo=None):
+        self.uploaded.append((str(folder_path), repo_id, path_in_repo))
 
 
 @pytest.fixture
@@ -50,17 +50,25 @@ def _scores():
     )
 
 
-def test_push_uploads_model_and_card(tmp_path, fake_hf):
-    model_dir = tmp_path / "model"
-    model_dir.mkdir()
-    (model_dir / "config.json").write_text("{}")
+def _dirs(tmp_path):
+    dirs = {}
+    for key in ("load", "price"):
+        path = tmp_path / key
+        path.mkdir()
+        (path / "config.json").write_text("{}")
+        dirs[key] = path
     report_dir = tmp_path / "reports"
     (report_dir / "assets").mkdir(parents=True)
     (report_dir / "assets" / "forecast_load.png").write_bytes(b"png")
+    return dirs, report_dir
+
+
+def test_push_uploads_each_series_and_card(tmp_path, fake_hf):
+    dirs, report_dir = _dirs(tmp_path)
 
     url = upload.push(
-        model_dir=model_dir,
-        repo_id="tester/chronos-3-tiny-pse",
+        model_dirs=dirs,
+        repo_id="tester/pse-tsf-chronos-3",
         meta={"model_id": "amazon/chronos-3-tiny", "steps": 300, "lr": 5e-5},
         scores=_scores(),
         report_dir=report_dir,
@@ -69,11 +77,13 @@ def test_push_uploads_model_and_card(tmp_path, fake_hf):
     )
 
     api = fake_hf.instances[-1]
-    assert url == "https://huggingface.co/tester/chronos-3-tiny-pse"
-    assert api.created == [("tester/chronos-3-tiny-pse", "model", False)]
-    assert [target for _, target in api.uploaded] == ["tester/chronos-3-tiny-pse"] * 2
+    assert url == "https://huggingface.co/tester/pse-tsf-chronos-3"
+    assert api.created == [("tester/pse-tsf-chronos-3", "model", False)]
+    assert [sub for _, _, sub in api.uploaded] == ["load", "price", None]
     card = (tmp_path / "hub-card" / "README.md").read_text()
-    assert "chronos-3-tiny-pse" in card
+    assert "pse-tsf-chronos-3" in card
+    assert "| `load/` | load |" in card
+    assert 'subfolder="load"' in card
     assert "| load | 120.5 | 200.0 | 0.400 | 0.200 | 81% | 0.62× |" in card
     assert (tmp_path / "hub-card" / "images" / "forecast_load.png").exists()
     assert "images/forecast_load.png" in card
@@ -87,12 +97,13 @@ def test_push_requires_login(tmp_path, monkeypatch):
             raise RuntimeError("no token")
 
     monkeypatch.setattr(huggingface_hub, "HfApi", NotLoggedIn)
+    dirs, report_dir = _dirs(tmp_path)
     with pytest.raises(RuntimeError, match="hf auth login"):
         upload.push(
-            model_dir=tmp_path,
+            model_dirs=dirs,
             repo_id="tester/x",
             meta={},
             scores=_scores(),
-            report_dir=tmp_path,
+            report_dir=report_dir,
             log=lambda *a, **k: None,
         )

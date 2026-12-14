@@ -92,40 +92,57 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"[bench] backtest origins start {first_origin}, {args.days} days × {horizon} steps")
 
     model_id = MODEL_IDS[args.model_size]
-    pipelines: dict[str, object] = {}
-    train_result = None
+    zero_shot = Chronos3Pipeline.from_pretrained(model_id, device_map=args.device)
+    ft_dirs: dict[str, Path] = {}
+    train_summaries: dict[str, dict] = {}
+    train_results: dict[str, dict] = {}
     if args.skip_train and not args.model_dir:
         raise SystemExit("--skip-train needs --model-dir")
-    if args.skip_train and args.model_dir:
-        ft_dir = Path(args.model_dir)
-        print(f"[train] reusing checkpoint {ft_dir}")
+    if args.skip_train:
+        dirs = [Path(part.strip()) for part in args.model_dir.split(",") if part.strip()]
+        if len(dirs) == 1:
+            dirs = dirs * len(keys)
+        if len(dirs) != len(keys):
+            raise SystemExit(f"--model-dir: give one directory or {len(keys)} comma-separated ones")
+        ft_dirs = dict(zip(keys, dirs, strict=True))
+        print(f"[train] reusing checkpoints {ft_dirs}")
     else:
-        config = train.TrainConfig(
-            model_id=model_id,
-            series=tuple(keys),
-            context_length=context,
-            horizon=horizon,
-            stride=args.stride,
-            batch_size=args.batch_size,
-            steps=args.steps,
-            lr=args.lr,
-            eval_every=args.eval_every,
-            max_val_windows=args.max_val_windows,
-            device=args.device,
-            threads=args.threads,
-            max_windows_per_series=args.max_windows,
-        )
-        run_dir = models_dir / f"{run_id}-{args.model_size}"
-        train_result = train.fine_tune(config, series_map, run_dir, end_before=first_origin)
-        ft_dir = Path(train_result["model_dir"])
-        print(f"[train] checkpoint at {ft_dir} ({train_result['summary']['runtime_s']:.0f}s)")
+        # one model per series: a joint model lets the harder series (price) dominate the loss
+        # and drift the other one away from its pretrained optimum.
+        for key in keys:
+            config = train.TrainConfig(
+                model_id=model_id,
+                series=(key,),
+                context_length=context,
+                horizon=horizon,
+                stride=args.stride,
+                batch_size=args.batch_size,
+                steps=args.steps,
+                lr=args.lr,
+                eval_every=args.eval_every,
+                max_val_windows=args.max_val_windows,
+                device=args.device,
+                threads=args.threads,
+                max_windows_per_series=args.max_windows,
+            )
+            run_dir = models_dir / f"{run_id}-{args.model_size}-{key}"
+            result = train.fine_tune(config, {key: series_map[key]}, run_dir, end_before=first_origin)
+            ft_dirs[key] = Path(result["model_dir"])
+            train_summaries[key] = result["summary"]
+            train_results[key] = result
+            print(f"[train] {key} checkpoint at {ft_dirs[key]} ({result['summary']['runtime_s']:.0f}s)")
 
-    pipelines["chronos3-ft"] = Chronos3Pipeline.from_pretrained(ft_dir, device_map=args.device)
-    pipelines["chronos3-zero-shot"] = Chronos3Pipeline.from_pretrained(model_id, device_map=args.device)
+    pipelines: dict[str, dict[str, object]] = {
+        key: {
+            "chronos3-ft": Chronos3Pipeline.from_pretrained(ft_dirs[key], device_map=args.device),
+            "chronos3-zero-shot": zero_shot,
+        }
+        for key in keys
+    }
 
     backtest_parts = []
     for key in keys:
-        forecasters = _forecasters(pipelines, key, baseline_map[key], context=context)
+        forecasters = _forecasters(pipelines[key], key, baseline_map[key], context=context)
         backtest_parts.append(
             bench.run_backtest({key: series_map[key]}, forecasters, horizons=horizon, days=args.days)
         )
@@ -135,7 +152,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     latest_parts = []
     for key in keys:
         origin = series_map[key].index.max() + pd.Timedelta(minutes=15)
-        forecasters = _forecasters(pipelines, key, baseline_map[key], context=context)
+        forecasters = _forecasters(pipelines[key], key, baseline_map[key], context=context)
         latest_parts.append(bench.run_backtest({key: series_map[key]}, forecasters, horizons=horizon, origin=origin))
     latest = pd.concat(latest_parts, ignore_index=True)
 
@@ -145,24 +162,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     data_range = " · ".join(
         f"{key}: {index.min():%Y-%m-%d} → {index.max():%Y-%m-%d}" for key, index in span.items()
     )
-    kept_pretrained = bool(train_result and train_result["summary"].get("kept_pretrained"))
+    kept = [key for key, summary in train_summaries.items() if summary.get("kept_pretrained")]
+    if train_summaries:
+        fine_tune = "full fine-tune, one model per series"
+        if kept:
+            fine_tune += f"; kept zero-shot weights for {', '.join(kept)}"
+    else:
+        fine_tune = "reused checkpoint(s)"
+    first_summary = next(iter(train_summaries.values()), {})
     meta = {
         "run_id": run_id,
         "model_id": model_id,
         "params": f"{train.PARAMS.get(model_id, 0) / 1e6:.0f}M parameters",
-        "fine_tune": (
-            "fine-tuning rejected — zero-shot weights kept"
-            if kept_pretrained
-            else "full fine-tune, every weight"
-        ),
+        "fine_tune": fine_tune,
+        "models": {key: str(path) for key, path in ft_dirs.items()},
         "context_length": context,
         "horizon": horizon,
         "days": args.days,
         "origins": args.days,
         "data_range": data_range,
-        "train_windows": train_result["summary"]["train_windows"] if train_result else "reused",
-        "steps": train_result["summary"]["config"]["steps"] if train_result else "–",
-        "lr": train_result["summary"]["config"]["lr"] if train_result else "–",
+        "train_windows": sum(s["train_windows"] for s in train_summaries.values()) if train_summaries else "reused",
+        "steps": first_summary.get("config", {}).get("steps", "–"),
+        "lr": first_summary.get("config", {}).get("lr", "–"),
         "runtime": f"{time.time() - started:.0f}s",
         "device": args.device,
         "inference": "native 15-minute resolution, context upsampling off",
@@ -170,6 +191,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         "generated": datetime.now(UTC).isoformat(timespec="seconds"),
     }
 
+    train_history = [
+        {**entry, "series": key}
+        for key, result in train_results.items()
+        for entry in result["history"]
+    ]
     scores = scores.sort_values(["series", "mae"])
     report.append_history(reports_dir / "history.csv", scores, meta)
     report.write_report(
@@ -181,7 +207,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         profile=profile,
         daily=daily,
         meta=meta,
-        train_history=train_result["history"] if train_result else None,
+        train_history=train_history or None,
         history_path=reports_dir / "history.csv",
     )
     (reports_dir / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
@@ -191,7 +217,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.push:
         repo = args.repo_id or HUB_REPO_SUFFIX.format(size=args.model_size)
         url = upload.push(
-            model_dir=ft_dir,
+            model_dirs=ft_dirs,
             repo_id=repo,
             meta=meta,
             scores=scores,
@@ -207,9 +233,15 @@ def cmd_upload(args: argparse.Namespace) -> int:
     reports_dir = Path(args.reports_dir)
     scores = pd.read_csv(reports_dir / "metrics.csv")
     meta = json.loads((reports_dir / "meta.json").read_text())
+    keys = _keys(args.series)
+    dirs = [Path(part.strip()) for part in args.model_dir.split(",") if part.strip()]
+    if len(dirs) == 1:
+        dirs = dirs * len(keys)
+    if len(dirs) != len(keys):
+        raise SystemExit(f"--model-dir: give one directory or {len(keys)} comma-separated ones")
     repo = args.repo_id or HUB_REPO_SUFFIX.format(size=args.model_size)
     url = upload.push(
-        model_dir=Path(args.model_dir),
+        model_dirs=dict(zip(keys, dirs, strict=True)),
         repo_id=repo,
         meta=meta,
         scores=scores,

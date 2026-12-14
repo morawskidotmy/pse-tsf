@@ -263,14 +263,26 @@ def chart_training(history: list[dict] | None, path: Path) -> bool:
     frame = pd.DataFrame(history)
     if frame.empty or "loss" not in frame:
         return False
-    fig, ax = plt.subplots(figsize=(8, 3.2))
-    ax.plot(frame["step"], frame["loss"], color=COLORS["chronos3-ft"], lw=1.4, label="train quantile loss")
-    if "val_loss" in frame and frame["val_loss"].notna().any():
-        ax.plot(frame["step"], frame["val_loss"], color=COLORS["chronos3-zero-shot"], lw=1.8, marker="o", ms=3, label="validation")
-    ax.set_title("Chronos-3 fine-tuning loss")
-    ax.set_xlabel("step")
-    ax.set_ylabel("loss (normalized units)")
-    ax.legend()
+    series_keys = [key for key in frame.get("series", pd.Series(dtype=str)).unique() if isinstance(key, str)]
+    keys = series_keys or [None]
+    fig, axes = plt.subplots(1, len(keys), figsize=(6 * len(keys), 3.2), squeeze=False, sharey=True)
+    for ax, key in zip(axes[0], keys, strict=True):
+        block = frame[frame["series"] == key] if key is not None else frame
+        ax.plot(block["step"], block["loss"], color=COLORS["chronos3-ft"], lw=1.2, label="train")
+        if "val_loss" in block and block["val_loss"].notna().any():
+            ax.plot(
+                block["step"],
+                block["val_loss"],
+                color=COLORS["chronos3-zero-shot"],
+                lw=1.8,
+                marker="o",
+                ms=3,
+                label="validation",
+            )
+        ax.set_title(f"Fine-tuning loss — {_label(key)}" if key else "Fine-tuning loss")
+        ax.set_xlabel("step")
+        ax.set_ylabel("quantile loss (normalized)")
+        ax.legend()
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
