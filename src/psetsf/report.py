@@ -361,6 +361,7 @@ def write_report(
 
     scores.to_csv(out_dir / "metrics.csv", index=False)
     latest.to_csv(out_dir / "predictions.csv", index=False)
+    predictions.to_csv(out_dir / "backtest.csv", index=False)
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
 
     generated = datetime.now(UTC).astimezone().strftime("%Y-%m-%d %H:%M %Z")
