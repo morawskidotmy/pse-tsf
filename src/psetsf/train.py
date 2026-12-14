@@ -128,9 +128,16 @@ def fine_tune(
 
     started = time.time()
     out_dir = Path(out_dir)
+    raw_log = log
     torch.set_num_threads(config.threads)
     torch.manual_seed(config.seed)
     np.random.seed(config.seed)
+
+    def log(message: str) -> None:  # flush so redirected runs are watchable
+        try:
+            raw_log(message, flush=True)
+        except TypeError:
+            raw_log(message)
 
     contexts, targets, ids = build_windows(
         series_map,

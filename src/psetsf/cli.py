@@ -162,7 +162,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         "device": args.device,
         "chronos_version": __import__("chronos").__version__,
         "generated": datetime.now(UTC).isoformat(timespec="seconds"),
-        "source_url": "https://github.com/",
     }
 
     scores = scores.sort_values(["series", "mae"])
@@ -263,6 +262,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # keep redirected runs watchable: line-buffered stdout
+    sys.stdout.reconfigure(line_buffering=True)
     parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)
