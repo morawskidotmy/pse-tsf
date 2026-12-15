@@ -56,10 +56,11 @@ checkpoints.
 
 1. **Data** — national load (MW) and the day-ahead clearing price (PLN/MWh) at 15-minute resolution,
    pulled from the [PSE Data API](https://api.raporty.pse.pl/api/openapi) and cached locally.
-2. **Fine-tune** — one Chronos-3 per series is trained on every weight with its own quantile loss
-   over `7 days in → 24 hours out` windows. Training stops before the backtest window, so nothing it
-   is scored on was ever seen; if fine-tuning cannot beat the pretrained validation loss, the
-   zero-shot weights are kept.
+2. **Fine-tune** — one Chronos-3 per series keeps its pretrained encoder and adapts the embedding
+   and frame layers on `7 days in → 24 hours out` windows (a full fine-tune of every weight was
+   tried first and drifted away from the pretrained model). Training stops before the backtest
+   window, so nothing it is scored on was ever seen; if it cannot beat the pretrained validation
+   MAE, the zero-shot weights are kept.
 3. **Backtest** — one forecast per day for the last 14 days, compared against actuals and against
    PSE's operational load forecast.
 4. **Report** — forecast chart with a 10–90 % band, error and interval coverage by lead time, daily
@@ -89,8 +90,9 @@ psetsf upload --model-dir models/<run>/model            # publish checkpoint to 
 ```
 
 Context length (default 7 days), horizon (24 h), backtest length (14 days) and optimizer settings
-are all flags — `psetsf run --help` lists them. `--push` uploads the fine-tuned checkpoint and its
-model card straight to the Hugging Face Hub.
+are all flags — `psetsf run --help` lists them. `--freeze-encoder` keeps the pretrained encoder and
+adapts only the embedding layers (the recipe used for the published checkpoints); `--push` uploads
+the fine-tuned checkpoints and a model card straight to the Hugging Face Hub.
 
 ## Data
 

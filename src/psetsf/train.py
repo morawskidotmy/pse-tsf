@@ -48,6 +48,9 @@ class TrainConfig:
     device: str = "cpu"
     threads: int = 8
     max_windows_per_series: int | None = None
+    #: keep the pretrained encoder frozen and adapt only the embedding/frame layers: much less
+    #: prone to overfitting a few thousand windows than a full fine-tune.
+    freeze_encoder: bool = False
     history: list[dict] = field(default_factory=list)
 
 
@@ -168,6 +171,11 @@ def fine_tune(
     model = Chronos3Model.from_pretrained(config.model_id, dtype=torch.float32)
     model.to(config.device)
     model.train()
+    if config.freeze_encoder:
+        model.encoder.requires_grad_(False)
+        frozen = sum(p.numel() for p in model.parameters() if not p.requires_grad)
+        trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        log(f"[train] encoder frozen: {trainable:,} trainable / {frozen:,} frozen parameters")
 
     patch = model.chronos_config.output_patch_size
     horizon_patches = int(np.ceil(config.horizon / patch))

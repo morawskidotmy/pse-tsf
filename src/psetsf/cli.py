@@ -124,6 +124,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 device=args.device,
                 threads=args.threads,
                 max_windows_per_series=args.max_windows,
+                freeze_encoder=args.freeze_encoder,
             )
             run_dir = models_dir / f"{run_id}-{args.model_size}-{key}"
             result = train.fine_tune(config, {key: series_map[key]}, run_dir, end_before=first_origin)
@@ -164,7 +165,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     kept = [key for key, summary in train_summaries.items() if summary.get("kept_pretrained")]
     if train_summaries:
-        fine_tune = "full fine-tune, one model per series"
+        scope = (
+            "encoder frozen, embedding layers fine-tuned"
+            if args.freeze_encoder
+            else "full fine-tune, every weight"
+        )
+        fine_tune = f"{scope}, one model per series"
         if kept:
             fine_tune += f"; kept zero-shot weights for {', '.join(kept)}"
     else:
@@ -282,6 +288,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--device", default="cpu")
     run.add_argument("--threads", type=int, default=8)
     run.add_argument("--max-windows", type=int, default=None)
+    run.add_argument(
+        "--freeze-encoder",
+        action="store_true",
+        help="train only the embedding/frame layers, keeping the pretrained encoder",
+    )
     run.add_argument("--skip-fetch", action="store_true")
     run.add_argument("--skip-train", action="store_true", help="reuse --model-dir")
     run.add_argument("--model-dir", default=None)
