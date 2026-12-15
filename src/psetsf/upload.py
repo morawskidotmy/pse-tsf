@@ -10,15 +10,24 @@ import pandas as pd
 
 
 def _model_card(repo_id: str, meta: dict, scores: pd.DataFrame, model_dirs: dict[str, Path], images: list[str]) -> str:
-    ft = scores[scores["model"] == "chronos3-ft"]
+    order = ["chronos3-ft", "chronos3-zero-shot", "pse-forecast", "seasonal-naive"]
+    labels = {
+        "chronos3-ft": "fine-tuned",
+        "chronos3-zero-shot": "zero-shot",
+        "pse-forecast": "PSE forecast",
+        "seasonal-naive": "seasonal naive",
+    }
     rows = []
-    for _, row in ft.iterrows():
+    for _, row in scores.iterrows():
         coverage = "–" if pd.isna(row["coverage80"]) else f"{row['coverage80'] * 100:.0f}%"
-        rows.append(
-            f"| {row['series']} | {row['mae']:,.1f} | {row['rmse']:,.1f} | {row['mase']:.3f} | "
-            f"{row['pinball']:.3f} | {coverage} | {row['mae_vs_baseline']:.2f}× |"
+        line = (
+            f"| {row['series']} | {labels.get(row['model'], row['model'])} | {row['mae']:,.1f} | "
+            f"{row['rmse']:,.1f} | {row['mase']:.3f} | {row['pinball']:.3f} | {coverage} | "
+            f"{row['mae_vs_baseline']:.2f}× |"
         )
-    table = "\n".join(rows) or "| – | – | – | – | – | – | – |"
+        rows.append((str(row["series"]), order.index(row["model"]) if row["model"] in order else 99, line))
+    rows.sort()
+    table = "\n".join(line for _, _, line in rows) or "| – | – | – | – | – | – | – | – |"
     gallery = "\n\n".join(f"![{Path(name).stem}](images/{name})" for name in images)
     folders = "\n".join(f"| `{key}/` | {key} |" for key in model_dirs)
     first = next(iter(model_dirs), "load")
@@ -54,8 +63,8 @@ Rolling-origin backtest, one 24 h forecast per day for {meta.get('origins', '')}
 PSE actuals. MASE is scaled by the in-sample seasonal-naive error; "vs naive" is relative MAE
 (lower is better).
 
-| series | MAE | RMSE | MASE | pinball | 80% coverage | vs naive |
-|---|---|---|---|---|---|---|
+| series | model | MAE | RMSE | MASE | pinball | 80% coverage | vs naive |
+|---|---|---|---|---|---|---|---|
 {table}
 
 Data range: {meta.get('data_range', '')}.

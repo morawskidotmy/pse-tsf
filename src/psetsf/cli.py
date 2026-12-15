@@ -243,6 +243,10 @@ def cmd_report(args: argparse.Namespace) -> int:
     scores = pd.read_csv(reports_dir / "metrics.csv")
     latest = pd.read_csv(reports_dir / "predictions.csv")
     predictions = pd.read_csv(reports_dir / "backtest.csv")
+    for frame in (latest, predictions):
+        for column in ("timestamp", "origin"):
+            if column in frame.columns:
+                frame[column] = pd.to_datetime(frame[column])
     keys = _keys(args.series)
     series_map = {key: data.load_series(Path(args.data_dir), key) for key in keys}
 

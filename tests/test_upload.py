@@ -84,7 +84,7 @@ def test_push_uploads_each_series_and_card(tmp_path, fake_hf):
     assert "pse-tsf-chronos-3" in card
     assert "| `load/` | load |" in card
     assert 'subfolder="load"' in card
-    assert "| load | 120.5 | 200.0 | 0.400 | 0.200 | 81% | 0.62× |" in card
+    assert "| load | fine-tuned | 120.5 | 200.0 | 0.400 | 0.200 | 81% | 0.62× |" in card
     assert (tmp_path / "hub-card" / "images" / "forecast_load.png").exists()
     assert "images/forecast_load.png" in card
 

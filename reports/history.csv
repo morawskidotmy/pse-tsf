@@ -1,1 +1,3 @@
 run,series,model_id,mae_ft,mase_ft,origins
+20261215-0036,load,amazon/chronos-3-small,339.7519853922526,0.2515917803682259,14
+20261215-0036,price,amazon/chronos-3-small,395.9607874497914,2.8879050595564024,14

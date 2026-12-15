@@ -215,7 +215,7 @@ def chart_skill(scores: pd.DataFrame, path: Path) -> None:
     if block.empty:
         return
     keys = list(block["series"].unique())
-    fig, axes = plt.subplots(1, len(keys), figsize=(5.2 * len(keys), 3.4), squeeze=False)
+    fig, axes = plt.subplots(1, len(keys), figsize=(5.6 * len(keys), 3.4), squeeze=False)
     for ax, key in zip(axes[0], keys, strict=True):
         sub = block[block["series"] == key].sort_values("mae_vs_baseline", ascending=True)
         colors = [COLORS.get(m, INK) for m in sub["model"]]
@@ -223,7 +223,7 @@ def chart_skill(scores: pd.DataFrame, path: Path) -> None:
         ax.axvline(1.0, color=MUTED, lw=1, ls="--")
         for bar, value in zip(bars, sub["mae_vs_baseline"], strict=True):
             ax.text(value + 0.01, bar.get_y() + bar.get_height() / 2, f"{value:.2f}×", va="center", fontsize=9, color=INK)
-        ax.set_title(f"{_label(key)} — MAE vs seasonal naive")
+        ax.set_title(f"{_label(key)}\nvs seasonal naive (MAE)", fontsize=11)
         ax.set_xlabel("relative MAE (lower is better)")
         ax.invert_yaxis()
     fig.tight_layout()
@@ -268,7 +268,9 @@ def chart_training(history: list[dict] | None, path: Path) -> bool:
     fig, axes = plt.subplots(1, len(keys), figsize=(6 * len(keys), 3.2), squeeze=False, sharey=True)
     for ax, key in zip(axes[0], keys, strict=True):
         block = frame[frame["series"] == key] if key is not None else frame
-        ax.plot(block["step"], block["loss"], color=COLORS["chronos3-ft"], lw=1.2, label="train quantile loss")
+        loss = block["loss"].rolling(15, min_periods=1).mean()
+        ax.plot(block["step"], block["loss"], color=COLORS["chronos3-ft"], lw=0.6, alpha=0.3, label="_nolegend_")
+        ax.plot(block["step"], loss, color=COLORS["chronos3-ft"], lw=1.6, label="train quantile loss")
         ax.set_xlabel("step")
         ax.set_ylabel("train quantile loss")
         ax.set_title(f"Fine-tuning — {_label(key)}" if key else "Fine-tuning")
