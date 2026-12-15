@@ -235,6 +235,53 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """Rebuild the charts and pages from the CSVs a previous run left in the report directory."""
+    reports_dir = Path(args.reports_dir)
+    meta_path = reports_dir / "meta.json"
+    meta = json.loads(meta_path.read_text())
+    scores = pd.read_csv(reports_dir / "metrics.csv")
+    latest = pd.read_csv(reports_dir / "predictions.csv")
+    predictions = pd.read_csv(reports_dir / "backtest.csv")
+    keys = _keys(args.series)
+    series_map = {key: data.load_series(Path(args.data_dir), key) for key in keys}
+
+    summaries: dict[str, dict] = {}
+    history: list[dict] = []
+    for key, path in (meta.get("models") or {}).items():
+        training = Path(path).parent / "training.json"
+        if not training.exists():
+            continue
+        payload = json.loads(training.read_text())
+        summaries[key] = payload["summary"]
+        history.extend({**entry, "series": key} for entry in payload["history"])
+    if summaries:
+        frozen = all(summary["config"].get("freeze_encoder") for summary in summaries.values())
+        scope = (
+            "encoder frozen, embedding layers fine-tuned" if frozen else "full fine-tune, every weight"
+        )
+        kept = [key for key, summary in summaries.items() if summary.get("kept_pretrained")]
+        meta["fine_tune"] = f"{scope}, one model per series"
+        if kept:
+            meta["fine_tune"] += f"; kept zero-shot weights for {', '.join(kept)}"
+
+    report.write_report(
+        out_dir=reports_dir,
+        scores=scores,
+        predictions=predictions,
+        latest=latest,
+        series_map=series_map,
+        profile=bench.horizon_profile(predictions),
+        daily=bench.daily_accuracy(predictions),
+        meta=meta,
+        train_history=history or None,
+        history_path=reports_dir / "history.csv",
+    )
+    meta_path.write_text(json.dumps(meta, indent=2, default=str))
+    print(f"[report] rebuilt {reports_dir / 'index.html'}")
+    return 0
+
+
 def cmd_upload(args: argparse.Namespace) -> int:
     reports_dir = Path(args.reports_dir)
     scores = pd.read_csv(reports_dir / "metrics.csv")
@@ -307,6 +354,9 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--repo-id", default=None)
     up.add_argument("--private", action="store_true")
     up.set_defaults(func=cmd_upload)
+
+    rebuild = sub.add_parser("report", help="rebuild charts and pages from an existing run")
+    rebuild.set_defaults(func=cmd_report)
     return parser
 
 
