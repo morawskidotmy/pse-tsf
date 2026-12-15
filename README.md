@@ -31,10 +31,29 @@ instead of being a one-off notebook.
 > symmetric around zero, which a fine-tune on positive-only data does not preserve.
 
 ```
-PSE API ─► local cache ─► full fine-tune ─► 14-day rolling backtest ─► report
- load, price  incremental   Chronos-3        forecasts scored on         charts + metrics
-                            (all weights)    unseen actuals
+PSE API ─► local cache ─► fine-tune ─► 14-day rolling backtest ─► report
+ load, price  incremental   Chronos-3   forecasts scored on        charts + metrics
+                            (one per     unseen actuals
+                             series)
 ```
+
+## Latest run
+
+Fourteen daily forecasts, scored on actuals the models had never seen (1–14 December 2026):
+
+| | Chronos-3 fine-tuned | Chronos-3 zero-shot | PSE forecast | seasonal naive |
+|---|---|---|---|---|
+| Load, MAE (MW) | **340** | 350 | 523 | 1,215 |
+| Price, MAE (PLN/MWh) | 396 | **387** | – | 539 |
+
+Fine-tuning edges out the pretrained model on load and trails it slightly on price. Either way, both
+Chronos-3 variants are far ahead of the operator's own forecast and of repeating yesterday — but
+two and a half years of in-domain data buys only a few percent.
+
+![Next 24 hours of load](reports/assets/forecast_load.png)
+
+Full tables, intervals and diagnostics: [`reports/`](reports/README.md). Weights:
+[`morawski/pse-tsf-chronos-3`](https://huggingface.co/morawski/pse-tsf-chronos-3).
 
 ## Quick start
 
